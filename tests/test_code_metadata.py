@@ -16,11 +16,13 @@ from meds import CodeMetadataSchema
 
 from NWICU_MEDS import MESSY_CFG
 
-# The dictionary blocks of the two events that emit `LAB//{itemid}//{unit}` codes.
-LAB_BLOCKS = {
-    "data/nw_hosp/labevents": ("lab", "data/nw_hosp/d_labitems"),
-    "data/nw_icu/chartevents": ("event", "data/nw_icu/d_items"),
-}
+# The dictionary blocks of the events that emit `LAB//…` codes: `LAB//SPECIMEN_COLLECTED//…` and
+# `LAB//RESULT//…` from labevents, `LAB//{itemid}//{unit}` from chartevents.
+LAB_BLOCKS = [
+    ("data/nw_hosp/labevents", "lab_specimen_collected", "data/nw_hosp/d_labitems"),
+    ("data/nw_hosp/labevents", "lab_result", "data/nw_hosp/d_labitems"),
+    ("data/nw_icu/chartevents", "event", "data/nw_icu/d_items"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +67,7 @@ def test_lab_codes_get_no_vocabulary_parents_from_the_etl(raw_cfg: dict):
     The rules are in ``sumeds_rules.yaml`` (crosswalk ``nwicu/loinc_parents``), so the
     dictionary blocks carry descriptions only.
     """
-    for prefix, (event, dictionary) in LAB_BLOCKS.items():
+    for prefix, event, dictionary in LAB_BLOCKS:
         block = raw_cfg[prefix][event]["_metadata"][dictionary]
         assert block["description"] == "$label"
         assert "parent_codes" not in block, prefix
@@ -81,7 +83,9 @@ def test_built_codes_metadata():
     siblings share none, even without their unit (suMEDS's `sumeds_link_unit_siblings`). That does
     not happen in the real release, but MESSY-synth gives one item id several labels, so the
     synthetic build has such stems. Each undescribed code must be one of them: a code that another
-    code, itself followed by `//<unit>`, lists as its parent.
+    code, itself followed by `//<unit>`, lists as its parent. MESSY-synth also leaves item ids
+    null, and a laboratory code of a missing item (`LAB//RESULT//UNK//…`,
+    `LAB//SPECIMEN_COLLECTED//UNK//…`) has no dictionary row to take a label from.
 
     Failure messages report counts only, never codes, so this is safe to run on a credentialed build.
     """
@@ -100,11 +104,17 @@ def test_built_codes_metadata():
         if code.startswith(f"{parent}//") and "//" not in code[len(parent) + 2 :]
     }
     stems_without_description = undescribed & stems
-    n_undescribed = len(undescribed - stems_without_description)
+    missing_items = {
+        c
+        for c in undescribed
+        if re.match(r"LAB//(RESULT|SPECIMEN_COLLECTED)//UNK//", c)
+    }
+    n_undescribed = len(undescribed - stems_without_description - missing_items)
     assert n_undescribed == 0, (
         f"{n_undescribed} of {len(df['code'])} codes have no description "
         f"(not counting {len(undescribed & stems_without_description)} unit-sibling stems whose "
-        "siblings share no description)"
+        f"siblings share no description and {len(missing_items)} laboratory codes of a missing "
+        "item)"
     )
     # `<vocabulary>/<code>`; the vocabulary is not pinned, since synthetic data feeds it arbitrary values.
     # The other parents are in-dataset: the code without the unit, of codes that differ only in
@@ -135,15 +145,17 @@ def test_numeric_codes_carry_their_recorded_unit(codes):
     recorded = dict(codes.select("code", "unit_source_value").iter_rows())
     # code -> (unit in UCUM, unit as recorded)
     expected = {
-        "LAB//900001//mg/dL": ("mg/dL", "mg/dL"),  # labevents
-        "LAB//900002//mEq/L": ("meq/L", "mEq/L"),
+        "LAB//RESULT//900001//mg/dL": ("mg/dL", "mg/dL"),  # labevents
+        "LAB//RESULT//900002//mEq/L": ("meq/L", "mEq/L"),
         "LAB//800001//bpm": ("{beats}/min", "bpm"),  # chartevents
         "MEDICATION//START//Synthetic drug A//PO//mg": ("mg", "mg"),  # prescriptions
         "MEDICATION//START//Synthetic drug C//IV//mL": ("mL", "mL"),
     }
     for code, unit in expected.items():
         assert (units[code], recorded[code]) == unit, code
-    assert units["LAB//900003//UNK"] is None
+    assert units["LAB//RESULT//900003//UNK"] is None
+    # The collection carries no value, so no unit.
+    assert units["LAB//SPECIMEN_COLLECTED//900001//ROUTINE"] is None
     # The fixture pads some units with whitespace and leaves one blank: each code's unit is
     # stripped, a blank one is `UNK`, and no code ends in whitespace or in an empty segment.
     assert [
@@ -154,7 +166,8 @@ def test_numeric_codes_carry_their_recorded_unit(codes):
     assert units["MEDICATION//END//Synthetic drug A//PO"] is None
     # Labels still come from the item dictionaries next to the `_self` unit block.
     descriptions = dict(codes.select("code", "description").iter_rows())
-    assert descriptions["LAB//900001//mg/dL"] == "Synthetic lab A"
+    assert descriptions["LAB//RESULT//900001//mg/dL"] == "Synthetic lab A"
+    assert descriptions["LAB//SPECIMEN_COLLECTED//900001//STAT"] == "Synthetic lab A"
     assert descriptions["LAB//800001//bpm"] == "Synthetic chart item A"
 
 
@@ -163,7 +176,7 @@ def test_unit_siblings_get_their_stem_as_parent_and_row(codes):
     code gets a row: no unit, the description its siblings share (without their unit, where that
     is the only difference) and the parents they all have."""
     rows = {row["code"]: row for row in codes.iter_rows(named=True)}
-    lab = "LAB//900001"
+    lab = "LAB//RESULT//900001"
     for code in (f"{lab}//mg/dL", f"{lab}//mmol/L"):
         assert rows[code]["parent_codes"] == [lab], code
     assert rows[lab]["unit"] is None
@@ -182,10 +195,15 @@ def test_unit_siblings_get_their_stem_as_parent_and_row(codes):
     # A unit-suffixed code without a sibling gets its stem too (`link_single_units`), and a
     # prescription start without a dose unit as well (`unknown_unit_prefixes`); a lab code without a
     # unit does not, as `UNK` there is no unit to strip.
-    assert rows["LAB//900002//mEq/L"]["parent_codes"] == ["LAB//900002"]
-    assert rows["LAB//900002"]["unit"] is None
-    assert not rows["LAB//900003//UNK"]["parent_codes"]
-    assert "LAB//900003" not in rows
+    assert rows["LAB//RESULT//900002//mEq/L"]["parent_codes"] == ["LAB//RESULT//900002"]
+    assert rows["LAB//RESULT//900002"]["unit"] is None
+    assert not rows["LAB//RESULT//900003//UNK"]["parent_codes"]
+    assert "LAB//RESULT//900003" not in rows
+    # A collection code ends in the priority, not a unit: none gets a stem, `UNK` included.
+    for code in rows:
+        if code.startswith("LAB//SPECIMEN_COLLECTED//"):
+            assert not rows[code]["parent_codes"], code
+    assert "LAB//SPECIMEN_COLLECTED//900003" not in rows
 
 
 def test_constant_codes_are_plain_literals(raw_cfg: dict):

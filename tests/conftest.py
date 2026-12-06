@@ -11,8 +11,9 @@ The rows cover every event of the config and the code families the suMEDS rules 
 - undotted ICD-10 and ICD-9 diagnoses (including an ICD-9 E code), one of them the parent of
   another (``I502`` and ``I5023``), and one that is not in the synthetic ICD-10-CM pack of
   ``test_run_with_enrichment.py`` (``R4689``);
-- ``LAB//{itemid}//{unit}`` codes from ``labevents`` and from ``chartevents``, some of whose item
-  ids are in the synthetic ``nwicu/loinc_parents`` crosswalk and some not;
+- ``LAB//RESULT//{itemid}//{unit}`` and ``LAB//SPECIMEN_COLLECTED//{itemid}//{priority}`` codes from
+  ``labevents`` and ``LAB//{itemid}//{unit}`` codes from ``chartevents``, some of whose item ids are
+  in the synthetic ``nwicu/loinc_parents`` crosswalk and some not;
 - ``GENDER//F`` and ``GENDER//M``;
 - prescriptions with a 3-segment NDC, so their codes carry an ``NDC//...`` parent from the ETL.
 """
@@ -81,16 +82,18 @@ subject_id,hadm_id,emar_id,emar_seq,charttime,medication,event_txt
 """
 
 # 900001 and 900002 are in the synthetic crosswalk, 900003 is not. Some units are padded with
-# whitespace or blank: a code's unit is stripped (` mg/dL ` is `LAB//900001//mg/dL`), and a blank
-# one is `UNK`, as a missing one.
+# whitespace or blank: a code's unit is stripped (` mg/dL ` is `LAB//RESULT//900001//mg/dL`), and a
+# blank one is `UNK`, as a missing one. The result is stored after (subject 1, 900001), at (900002)
+# and before (subject 2) the specimen's collection; one row has no charttime (subject 4, 0.9) and
+# one no priority (subject 3).
 LABEVENTS = """\
-subject_id,hadm_id,itemid,charttime,value,valuenum,valueuom,priority
-1,101,900001,2150-01-02 06:00:00,1.1,1.1,mg/dL,ROUTINE
-1,101,900002,2150-01-02 06:00:00,140,140,mEq/L,ROUTINE
-2,201,900001,2160-03-01 10:00:00,2.4,2.4," mg/dL ",STAT
-3,301,900003,2170-06-02 06:00:00,Negative,,"  ",
-4,401,900001,2180-09-11 06:00:00,0.9,0.9,mg/dL,ROUTINE
-4,401,900001,2180-09-11 07:00:00,0.05,0.05,mmol/L,ROUTINE
+subject_id,hadm_id,itemid,charttime,storetime,value,valuenum,valueuom,priority
+1,101,900001,2150-01-02 06:00:00,2150-01-02 07:10:00,1.1,1.1,mg/dL,ROUTINE
+1,101,900002,2150-01-02 06:00:00,2150-01-02 06:00:00,140,140,mEq/L,ROUTINE
+2,201,900001,2160-03-01 10:00:00,2160-03-01 09:55:00,2.4,2.4," mg/dL ",STAT
+3,301,900003,2170-06-02 06:00:00,2170-06-02 08:00:00,Negative,,"  ",
+4,401,900001,,2180-09-11 06:30:00,0.9,0.9,mg/dL,ROUTINE
+4,401,900001,2180-09-11 07:00:00,2180-09-11 07:45:00,0.05,0.05,mmol/L,ROUTINE
 """
 
 D_LABITEMS = """\

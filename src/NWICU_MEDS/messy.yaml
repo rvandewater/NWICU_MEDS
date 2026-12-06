@@ -170,6 +170,9 @@ data/nw_hosp/emar:
           {$event_txt ?? 'UNK'} (NWICU emar.medication, emar.event_txt)"
 
 data/nw_hosp/labevents:
+  # Two events per row, as in MIMIC-IV-MEDS: the specimen's collection at `charttime`, and the
+  # result, with its value, at `storetime`, when it was stored. See "Laboratory results" in the
+  # README.
   _table:
     cols:
       # The unit as the code's last segment: stripped of surrounding whitespace, and `UNK` where it
@@ -179,10 +182,20 @@ data/nw_hosp/labevents:
       # (`(?s)` lets it span line breaks), which is null when there is none. The same helper gives
       # the unit segment of chartevents and prescription start codes.
       _value_unit: '(extract /(?s)\S(?:.*\S)?/ from $valueuom) ?? "UNK"'
-  lab:
-    code: 'f"LAB//{$itemid ?? ''UNK''}//{$_value_unit}"'
+  # The item and the order's priority, no value. A row without a `charttime` has no collection
+  # event; its result is kept.
+  lab_specimen_collected:
+    code: 'f"LAB//SPECIMEN_COLLECTED//{$itemid ?? ''UNK''}//{$priority ?? ''UNK''}"'
     hadm_id: $hadm_id
     time: $charttime::?"%Y-%m-%d %H:%M:%S"
+    _metadata:
+      data/nw_hosp/d_labitems:
+        itemid: $itemid
+        description: $label
+  lab_result:
+    code: 'f"LAB//RESULT//{$itemid ?? ''UNK''}//{$_value_unit}"'
+    hadm_id: $hadm_id
+    time: $storetime::?"%Y-%m-%d %H:%M:%S"
     numeric_value: $valuenum
     text_value: $value
     priority: $priority

@@ -52,7 +52,8 @@ PACKS = {
 }
 
 # itemid -> source table, LOINC code. 900002's LOINC code is not in the pack, so the crosswalk
-# candidate does not validate and LAB//900002//mEq/L stays unenriched; 900003 has no row at all.
+# candidate does not validate and LAB//RESULT//900002//mEq/L stays unenriched; 900003 has no row at
+# all.
 CROSSWALK = {
     "900001": ("labevents", "2160-0"),
     "900002": ("labevents", "2951-2"),
@@ -240,7 +241,7 @@ def test_enrichment_overwrites_nothing(codes: pl.DataFrame, enriched_rows: dict)
 
 def test_lab_and_chart_items_get_loinc_from_the_crosswalk(enriched_rows: dict):
     for code, loinc in (
-        ("LAB//900001//mg/dL", "2160-0"),  # labevents
+        ("LAB//RESULT//900001//mg/dL", "2160-0"),  # labevents
         ("LAB//800001//bpm", "8867-4"),  # chartevents
     ):
         row = enriched_rows[code]
@@ -252,10 +253,22 @@ def test_lab_and_chart_items_get_loinc_from_the_crosswalk(enriched_rows: dict):
         assert row["parent_codes"] == [stem, f"LOINC//{loinc}"], code
         assert _names(row)[f"LOINC//{loinc}"] == title("LOINC", loinc), code
     # The dictionary label from the ETL is kept.
-    assert enriched_rows["LAB//900001//mg/dL"]["description"] == "Synthetic lab A"
+    assert (
+        enriched_rows["LAB//RESULT//900001//mg/dL"]["description"] == "Synthetic lab A"
+    )
+    # The specimen's collection gets the item's LOINC code too; it ends in no unit, so no stem.
+    row = enriched_rows["LAB//SPECIMEN_COLLECTED//900001//ROUTINE"]
+    assert (row["vocabulary_id"], row["concept_code"]) == ("LOINC", "2160-0")
+    assert row["parent_codes"] == ["LOINC//2160-0"]
+    assert row["description"] == "Synthetic lab A"
 
     # A crosswalk LOINC code that is not in the pack, and an item without a crosswalk row.
-    for code in ("LAB//900002//mEq/L", "LAB//900003//UNK"):
+    for code in (
+        "LAB//RESULT//900002//mEq/L",
+        "LAB//RESULT//900003//UNK",
+        "LAB//SPECIMEN_COLLECTED//900002//ROUTINE",
+        "LAB//SPECIMEN_COLLECTED//900003//UNK",
+    ):
         assert not [
             p
             for p in enriched_rows[code]["parent_codes"] or []

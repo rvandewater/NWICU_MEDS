@@ -12,7 +12,7 @@ from sumeds.testing.contracts import UnitComponentContract
 class TestUnitComponents(UnitComponentContract):
     spec = "NWICU"
     expected_unit_events = (
-        "data/nw_hosp/labevents/lab",
+        "data/nw_hosp/labevents/lab_result",
         "data/nw_hosp/prescriptions/prescription_start",
         "data/nw_icu/chartevents/event",
     )

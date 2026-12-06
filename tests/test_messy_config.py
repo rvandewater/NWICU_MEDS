@@ -26,7 +26,7 @@ EXPECTED_TABLES = {
     },
     "data/nw_hosp/diagnoses_icd": {"diagnosis"},
     "data/nw_hosp/emar": {"medication"},
-    "data/nw_hosp/labevents": {"lab"},
+    "data/nw_hosp/labevents": {"lab_result", "lab_specimen_collected"},
     "data/nw_hosp/patients": {"death", "dob", "gender"},
     "data/nw_hosp/prescriptions": {"prescription_start", "prescription_stop"},
     "data/nw_icu/icustays": {"icu_admission", "icu_discharge"},
@@ -86,8 +86,8 @@ def test_value_columns_are_column_reads(by_prefix: dict):
     A bare string is a LITERAL in dftly, so every raw-column read must carry a `$` prefix. This
     fails silently (wrong data, no error) rather than loudly, so it is worth pinning.
     """
-    lab = by_prefix["data/nw_hosp/labevents"].events[0].referenced_columns
-    assert {"valuenum", "value"} <= lab
+    lab = {e.name: e for e in by_prefix["data/nw_hosp/labevents"].events}
+    assert {"valuenum", "value"} <= lab["lab_result"].referenced_columns
 
     chart_event = by_prefix["data/nw_icu/chartevents"].events[0].referenced_columns
     assert {"valuenum", "value"} <= chart_event
