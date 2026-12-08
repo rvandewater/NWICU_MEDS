@@ -11,11 +11,13 @@
 # record are applied by suMEDS from its versioned ontology data (sumeds-ontologies, pinned
 # release: crosswalk tables and ontology packs), so this repository does not ship them:
 #
-# - crosswalk `nwicu-lab-loinc`: `LAB//RESULT//{itemid}//{unit}` and
-#   `LAB//SPECIMEN_COLLECTED//{itemid}//{priority}` (labevents) and `LAB//{itemid}//{unit}`
-#   (chartevents) to LOINC through the crosswalk table `nwicu/loinc_parents`, keyed on the itemid,
-#   validated against the LOINC pack. The lab and chart dictionaries share no itemid, so no filter
-#   on the table's `source_table` is needed.
+# - crosswalk `nwicu-lab-loinc`: `LAB//RESULT//{itemid}//{unit}` (labevents) and
+#   `LAB//{itemid}//{unit}` (chartevents) to LOINC through the crosswalk table
+#   `nwicu/loinc_parents`, keyed on the itemid, validated against the LOINC pack. The lab and chart
+#   dictionaries share no itemid, so no filter on the table's `source_table` is needed.
+#   `LAB//SPECIMEN_COLLECTED//{itemid}//{priority}` is left out: a collection has no value and is
+#   not the measurement, and suMEDS would give it the LOINC code as its own `vocabulary_id` and
+#   `concept_code`, so a LOINC lookup would count each result twice.
 # - ontology rules: `GENDER//F` / `GENDER//M` tagged with the OMOP Gender codes, and the
 #   undotted ICD diagnosis codes resolved to the ICD-9-CM / ICD-10-CM packs (dotted code,
 #   `vocabulary_id`, `concept_code`, every pack ancestor).
@@ -51,7 +53,7 @@ ontology:
 
 crosswalk:
   - id: nwicu-lab-loinc
-    pattern: "^LAB//(?:RESULT//|SPECIMEN_COLLECTED//)?(?P<key>[0-9]+)//"
+    pattern: "^LAB//(?:RESULT//)?(?P<key>[0-9]+)//"
     table: nwicu/loinc_parents
     key_column: itemid
     code_column: loinc_code

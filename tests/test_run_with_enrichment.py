@@ -256,10 +256,11 @@ def test_lab_and_chart_items_get_loinc_from_the_crosswalk(enriched_rows: dict):
     assert (
         enriched_rows["LAB//RESULT//900001//mg/dL"]["description"] == "Synthetic lab A"
     )
-    # The specimen's collection gets the item's LOINC code too; it ends in no unit, so no stem.
+    # The specimen's collection gets no LOINC code, though its item has one: it is not the
+    # measurement. It ends in no unit, so it has no stem either; its label is the item's.
     row = enriched_rows["LAB//SPECIMEN_COLLECTED//900001//ROUTINE"]
-    assert (row["vocabulary_id"], row["concept_code"]) == ("LOINC", "2160-0")
-    assert row["parent_codes"] == ["LOINC//2160-0"]
+    assert (row["vocabulary_id"], row["concept_code"]) == (None, None)
+    assert not row["parent_codes"]
     assert row["description"] == "Synthetic lab A"
 
     # A crosswalk LOINC code that is not in the pack, and an item without a crosswalk row.

@@ -274,9 +274,9 @@ meds-extract-run spec=NWICU output_dir=$OUTPUT_DIR "overrides=['++stage_cfg.offl
 
 The rules add:
 
-- **LOINC for lab and chart items** (`nwicu-lab-loinc`, a crosswalk): `LAB//RESULT//{itemid}//{unit}`,
-    `LAB//SPECIMEN_COLLECTED//{itemid}//{priority}` and the chart code `LAB//{itemid}//{unit}`
-    get `LOINC//<code>` in `parent_codes`, plus `vocabulary_id` and `concept_code`, for the 45
+- **LOINC for lab and chart items** (`nwicu-lab-loinc`, a crosswalk): `LAB//RESULT//{itemid}//{unit}`
+    and the chart code `LAB//{itemid}//{unit}` get `LOINC//<code>` in `parent_codes`, plus
+    `vocabulary_id` and `concept_code`, for the 45
     lab and 5 chart itemids of the crosswalk table `nwicu/loinc_parents`, each validated against
     the LOINC pack. The links are **inferred**: the itemid is mapped to a concept by
     [WeavEHR](https://github.com/aidh-ms/WeavEHR) (`configs/datasets/nwicu/0.1.0/mappings`, MIT,
@@ -355,8 +355,8 @@ MEDS-Extract, suMEDS or polars upgrade can also move the output, so check it wit
     | none                                   | `LAB//SPECIMEN_COLLECTED//{itemid}//{priority}` at `charttime` |
     | `LAB//{itemid}` (unit-free stem row)   | `LAB//RESULT//{itemid}`                                        |
 
-    The LOINC links of suMEDS (`nwicu-lab-loinc`) follow the result codes and are added to the
-    collection codes. To migrate, rename an old code `LAB//{itemid}//…` or `LAB//{itemid}` whose
+    The LOINC links of suMEDS (`nwicu-lab-loinc`) follow the result codes; the collection codes
+    get none, since a collection has no value and is not the measurement. To migrate, rename an old code `LAB//{itemid}//…` or `LAB//{itemid}` whose
     itemid is in `d_labitems` to `LAB//RESULT//{itemid}//…` or `LAB//RESULT//{itemid}` (chart codes
     keep theirs; `d_labitems` and `d_items` share no itemid). The new times cannot be derived from
     an old build.

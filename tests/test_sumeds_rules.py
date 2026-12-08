@@ -133,13 +133,14 @@ def test_lab_loinc_crosswalk_key_is_the_itemid(
 
 
 @pytest.mark.parametrize("priority", ["ROUTINE", "STAT", None])
-def test_lab_loinc_crosswalk_keys_the_specimen_collection(raw_cfg, rules, priority):
-    """The collection code gets the item's LOINC parent too, as in MIMIC-IV-MEDS."""
+def test_lab_loinc_crosswalk_skips_the_specimen_collection(raw_cfg, rules, priority):
+    """The collection code gets no LOINC code: it has no value and is not the measurement, and
+    the crosswalk would make the LOINC code its own `vocabulary_id` and `concept_code`."""
     rule = _rule(rules, "nwicu-lab-loinc")
     template = raw_cfg["data/nw_hosp/labevents"]["lab_specimen_collected"]["code"]
     code = _render(template, itemid="123456", priority=priority)
     assert code == f"LAB//SPECIMEN_COLLECTED//123456//{priority or 'UNK'}"
-    assert rule.key(code) == "123456"
+    assert rule.key(code) is None
     assert rule.key(_render(template, priority=priority)) is None  # a missing itemid
 
 
@@ -179,8 +180,4 @@ def test_rules_match_the_codes_the_etl_writes(
         "LAB//RESULT//900001//mmol/L": "nwicu-lab-loinc",
         "LAB//RESULT//900002//mEq/L": "nwicu-lab-loinc",
         "LAB//RESULT//900003//UNK": "nwicu-lab-loinc",
-        "LAB//SPECIMEN_COLLECTED//900001//ROUTINE": "nwicu-lab-loinc",
-        "LAB//SPECIMEN_COLLECTED//900001//STAT": "nwicu-lab-loinc",
-        "LAB//SPECIMEN_COLLECTED//900002//ROUTINE": "nwicu-lab-loinc",
-        "LAB//SPECIMEN_COLLECTED//900003//UNK": "nwicu-lab-loinc",
     }
