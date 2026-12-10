@@ -113,18 +113,35 @@ def test_gender_rule(raw_cfg, rules):
 
 
 @pytest.mark.parametrize(
-    "table,event",
-    [("data/nw_hosp/labevents", "lab"), ("data/nw_icu/chartevents", "event")],
+    "table,event,prefix",
+    [
+        ("data/nw_hosp/labevents", "lab_result", "LAB//RESULT//"),
+        ("data/nw_icu/chartevents", "event", "LAB//"),
+    ],
 )
 @pytest.mark.parametrize("unit", ["mg/dL", "%", "/hpf", "UNK"])
-def test_lab_loinc_crosswalk_key_is_the_itemid(raw_cfg, rules, table, event, unit):
+def test_lab_loinc_crosswalk_key_is_the_itemid(
+    raw_cfg, rules, table, event, prefix, unit
+):
     rule = _rule(rules, "nwicu-lab-loinc")
     template = raw_cfg[table][event]["code"]
     code = _render(template, itemid="123456", _value_unit=unit)
-    assert code == f"LAB//123456//{unit}"
+    assert code == f"{prefix}123456//{unit}"
     assert rule.key(code) == "123456"
     # `_value_unit` is the derived column, which is `UNK` for a missing unit.
-    assert rule.key(_render(template, _value_unit="UNK")) is None  # LAB//UNK//UNK
+    assert rule.key(_render(template, _value_unit="UNK")) is None  # …//UNK//UNK
+
+
+@pytest.mark.parametrize("priority", ["ROUTINE", "STAT", None])
+def test_lab_loinc_crosswalk_skips_the_specimen_collection(raw_cfg, rules, priority):
+    """The collection code gets no LOINC code: it has no value and is not the measurement, and
+    the crosswalk would make the LOINC code its own `vocabulary_id` and `concept_code`."""
+    rule = _rule(rules, "nwicu-lab-loinc")
+    template = raw_cfg["data/nw_hosp/labevents"]["lab_specimen_collected"]["code"]
+    code = _render(template, itemid="123456", priority=priority)
+    assert code == f"LAB//SPECIMEN_COLLECTED//123456//{priority or 'UNK'}"
+    assert rule.key(code) is None
+    assert rule.key(_render(template, priority=priority)) is None  # a missing itemid
 
 
 def test_lab_loinc_crosswalk_skips_other_families(raw_cfg, rules):
@@ -159,8 +176,8 @@ def test_rules_match_the_codes_the_etl_writes(
         "GENDER//F": "nwicu-gender",
         "GENDER//M": "nwicu-gender",
         "LAB//800001//bpm": "nwicu-lab-loinc",
-        "LAB//900001//mg/dL": "nwicu-lab-loinc",
-        "LAB//900001//mmol/L": "nwicu-lab-loinc",
-        "LAB//900002//mEq/L": "nwicu-lab-loinc",
-        "LAB//900003//UNK": "nwicu-lab-loinc",
+        "LAB//RESULT//900001//mg/dL": "nwicu-lab-loinc",
+        "LAB//RESULT//900001//mmol/L": "nwicu-lab-loinc",
+        "LAB//RESULT//900002//mEq/L": "nwicu-lab-loinc",
+        "LAB//RESULT//900003//UNK": "nwicu-lab-loinc",
     }

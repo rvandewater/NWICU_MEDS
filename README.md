@@ -107,6 +107,25 @@ joining itself), so a subject without a `dod`, with a `deathtime` on one admissi
 `EXPIRED` discharge on another, would still get two deaths. On NWICU 0.1.0 no subject does: the full
 build that added `death_untimed` had 5,213 subjects with a death and none with two.
 
+### Laboratory results
+
+Each `labevents` row gives two events, as in MIMIC-IV-MEDS and eICU-MEDS:
+
+| Code                                            | Time        | Carries                                               |
+| ----------------------------------------------- | ----------- | ----------------------------------------------------- |
+| `LAB//SPECIMEN_COLLECTED//{itemid}//{priority}` | `charttime` | the item and the order's priority (`UNK` if missing)  |
+| `LAB//RESULT//{itemid}//{unit}`                 | `storetime` | `valuenum`, `value`, the unit and a `priority` column |
+
+`charttime` is when the specimen was collected, `storetime` when the result was stored, and so the
+earliest a model may see it. In NWICU 0.1.0's 16,668,451 `labevents` rows, `storetime` is never
+empty and `charttime` is empty in 604; such a row has a result and no collection event. Where both
+are recorded, `storetime` minus `charttime` has quartiles 0, 0 and 33 minutes: the two are equal in
+56.1 % of rows, and `storetime` is earlier in 286. `priority` is empty in every row, so every
+collection code ends in `UNK`; the code keeps MIMIC-IV-MEDS's shape. A missing itemid is `UNK`, as
+before. Chart events (`chartevents`) keep one event at `charttime`, `LAB//{itemid}//{unit}`, so
+`^LAB//RESULT//` selects hospital laboratory results and `^LAB//SPECIMEN_COLLECTED//` their
+collection.
+
 ### Raw data layout
 
 The PhysioNet release nests its tables one level down, under `data/nw_hosp/` and
@@ -124,7 +143,7 @@ Each family gets its metadata through a `_metadata` block in `messy.yaml`:
 | Code family                                                                                                                                                       | Route                                                                                    | Source                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DIAGNOSIS//ICD//{9CM,10CM}//…`                                                                                                                                   | NWICU's `d_icd_diagnoses`, joined on `icd_version` and `icd_code`                        | `long_title`; ICD-9-CM / ICD-10-CM parent with the dot restored                                                                                                                                                                                                                                                                                     |
-| `LAB//…` (from `labevents` and `chartevents`), `PROCEDURE//…`                                                                                                     | NWICU's `d_labitems` / `d_items`, joined on `itemid` alone, so a label covers every unit | `label`; no vocabulary parent (LOINC links come from suMEDS, below)                                                                                                                                                                                                                                                                                 |
+| `LAB//RESULT//…`, `LAB//SPECIMEN_COLLECTED//…` (from `labevents`), `LAB//…` (from `chartevents`), `PROCEDURE//…`                                                  | NWICU's `d_labitems` / `d_items`, joined on `itemid` alone, so a label covers every unit | `label`; no vocabulary parent (LOINC links come from suMEDS, below)                                                                                                                                                                                                                                                                                 |
 | `MEDICATION//START//…`, `MEDICATION//END//…`                                                                                                                      | `_self` template over the code's components                                              | `prescriptions.drug`, `route`, `dose_unit_rx`; NDC parent from `prescriptions.ndc` normalized to 11 digits (both start and end codes)                                                                                                                                                                                                               |
 | `MEDICATION//…` (eMAR), `HOSPITAL_ADMISSION`, `HOSPITAL_DISCHARGE`, `INSURANCE`, `LANGUAGE`, `MARITAL_STATUS`, `RACE`, `GENDER`, `ICU_ADMISSION`, `ICU_DISCHARGE` | `_self` template over the code's components                                              | the column each component comes from, with its meaning from the [MIMIC-IV documentation](https://mimic.mit.edu/docs/iv/modules/) (source: [MIT-LCP/mimic-website](https://github.com/MIT-LCP/mimic-website), MIT, 8182227), whose structure NWICU retains ([NWICU 0.1.0 project page](https://physionet.org/content/nwicu-northwestern-icu/0.1.0/)) |
 | `ED_REGISTRATION`, `ED_OUT`, `MEDS_BIRTH`, `MEDS_DEATH`                                                                                                           | `_self` text on the literal code (below)                                                 | the same documentation and this config's own time rules                                                                                                                                                                                                                                                                                             |
@@ -133,10 +152,10 @@ Each family gets its metadata through a `_metadata` block in `messy.yaml`:
 of the code's numeric values, one per code, written in [UCUM](https://ucum.org/) by suMEDS's
 `sumeds_normalize_units` post-stage (`mEq/L` becomes `meq/L`, `bpm` becomes `{beats}/min`). The
 spelling as recorded stays in `unit_source_value`, and a spelling suMEDS does not know is kept as it
-is. The sources are `labevents.valueuom` and `chartevents.valueuom` for `LAB//…` (a
-`_self` block next to the dictionary block) and `prescriptions.dose_unit_rx` for
-`MEDICATION//START//…`. In NWICU the unit as recorded is already the code's last segment, so each code
-has one unit and the codes are unchanged (`LAB//{itemid}//mEq/L` keeps its name); a code whose unit segment is `UNK` (a null unit) has a null
+is. The sources are `labevents.valueuom` for `LAB//RESULT//…`, `chartevents.valueuom` for
+`LAB//…` (each a `_self` block next to the dictionary block) and `prescriptions.dose_unit_rx` for
+`MEDICATION//START//…`; `LAB//SPECIMEN_COLLECTED//…` has no value and no unit. In NWICU the unit as recorded is already the code's last segment, so each code
+has one unit and the codes are unchanged (`LAB//RESULT//{itemid}//mEq/L` keeps its name); a code whose unit segment is `UNK` (a null unit) has a null
 `unit`. The unit in a code is stripped of surrounding whitespace; missing or blank is `UNK`.
 MEDS-Extract compares units the same way when it writes `unit` (stripped, blanks dropped), so
 ` mg/dL` and `mg/dL` give one code. `d_items.unitname` states a unit for the 13 chart codes without one, but none of their rows
@@ -255,8 +274,9 @@ meds-extract-run spec=NWICU output_dir=$OUTPUT_DIR "overrides=['++stage_cfg.offl
 
 The rules add:
 
-- **LOINC for lab and chart items** (`nwicu-lab-loinc`, a crosswalk): `LAB//{itemid}//{unit}`
-    gets `LOINC//<code>` in `parent_codes`, plus `vocabulary_id` and `concept_code`, for the 45
+- **LOINC for lab and chart items** (`nwicu-lab-loinc`, a crosswalk): `LAB//RESULT//{itemid}//{unit}`
+    and the chart code `LAB//{itemid}//{unit}` get `LOINC//<code>` in `parent_codes`, plus
+    `vocabulary_id` and `concept_code`, for the 45
     lab and 5 chart itemids of the crosswalk table `nwicu/loinc_parents`, each validated against
     the LOINC pack. The links are **inferred**: the itemid is mapped to a concept by
     [WeavEHR](https://github.com/aidh-ms/WeavEHR) (`configs/datasets/nwicu/0.1.0/mappings`, MIT,
@@ -318,6 +338,28 @@ when a pull request changes `src/` (the config or the suMEDS rules) without rege
 MEDS-Extract, suMEDS or polars upgrade can also move the output, so check it with `--compare`.
 
 ## Breaking changes
+
+### Unreleased
+
+- **Laboratory results are timed when they were stored, and the specimen's collection is an event
+    of its own**, as in MIMIC-IV-MEDS (0.5.0) and eICU-MEDS. Up to 1.2.0 each `labevents` row was one
+    event with its value at `charttime`, when the specimen was collected, before the result existed.
+    Now it is two (see [Laboratory results](#laboratory-results)): the result at `storetime`, with
+    the value, the unit and the `priority` column, and the collection at `charttime`, with the
+    item and the order's priority in its code (`UNK` if missing) and no value. The 604 rows of NWICU
+    0.1.0 without a `charttime`, dropped before, now have a result. Chart events are unchanged.
+
+    | Old (`labevents`)                      | New                                                            |
+    | -------------------------------------- | -------------------------------------------------------------- |
+    | `LAB//{itemid}//{unit}` at `charttime` | `LAB//RESULT//{itemid}//{unit}` at `storetime`                 |
+    | none                                   | `LAB//SPECIMEN_COLLECTED//{itemid}//{priority}` at `charttime` |
+    | `LAB//{itemid}` (unit-free stem row)   | `LAB//RESULT//{itemid}`                                        |
+
+    The LOINC links of suMEDS (`nwicu-lab-loinc`) follow the result codes; the collection codes
+    get none, since a collection has no value and is not the measurement. To migrate, rename an old code `LAB//{itemid}//…` or `LAB//{itemid}` whose
+    itemid is in `d_labitems` to `LAB//RESULT//{itemid}//…` or `LAB//RESULT//{itemid}` (chart codes
+    keep theirs; `d_labitems` and `d_items` share no itemid). The new times cannot be derived from
+    an old build.
 
 ### 1.2.0 (2026-11-20)
 
